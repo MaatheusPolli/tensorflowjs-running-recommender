@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Recomendação de Treino</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.10.0/tf.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f0f0f;
+    --card: #1a1a1a;
+    --border: #2a2a2a;
+    --accent: #c8f135;
+    --text: #f0f0f0;
+    --muted: #666;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 480px;
+  }
+
+  h1 {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 3.5rem;
+    line-height: 1;
+    letter-spacing: 2px;
+    margin-bottom: 0.2rem;
+  }
+
+  h1 span { color: var(--accent); }
+
+  .subtitle {
+    color: var(--muted);
+    font-size: 0.75rem;
+    margin-bottom: 2.5rem;
+    letter-spacing: 1px;
+  }
+
+  .field { margin-bottom: 1.5rem; }
+
+  label {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 2px;
+    background: var(--border);
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: var(--accent);
+    border-radius: 50%;
+  }
+
+  .val {
+    font-size: 0.9rem;
+    color: var(--accent);
+    min-width: 52px;
+    text-align: right;
+  }
+
+  button {
+    width: 100%;
+    padding: 1rem;
+    background: var(--accent);
+    color: #0f0f0f;
+    border: none;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.4rem;
+    letter-spacing: 3px;
+    cursor: pointer;
+    margin-top: 1rem;
+    transition: opacity 0.15s;
+  }
+
+  button:hover { opacity: 0.85; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .result {
+    margin-top: 2rem;
+    border: 1px solid var(--border);
+    padding: 1.5rem;
+    display: none;
+  }
+
+  .result.show { display: block; }
+
+  .result-label {
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+  }
+
+  .result-main {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 3rem;
+    color: var(--accent);
+    letter-spacing: 2px;
+    line-height: 1;
+    margin-bottom: 1.2rem;
+  }
+
+  .bars { display: flex; flex-direction: column; gap: 0.6rem; }
+
+  .bar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    font-size: 0.72rem;
+  }
+
+  .bar-name { width: 70px; color: var(--muted); }
+
+  .bar-track {
+    flex: 1;
+    height: 4px;
+    background: var(--border);
+  }
+
+  .bar-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width 0.6s ease;
+  }
+
+  .bar-pct { width: 40px; text-align: right; color: var(--text); }
+
+  #status {
+    font-size: 0.7rem;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 1rem;
+    letter-spacing: 1px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <h1>TREINO<br><span>CORRIDA</span></h1>
+  <p class="subtitle">// recomendação por rede neural</p>
+
+  <div class="field">
+    <label>Pace (min/km)</label>
+    <div class="slider-row">
+      <input type="range" id="pace" min="50" max="80" value="70" step="1">
+      <span class="val" id="pace-val">7:00</span>
+    </div>
+  </div>
+
+  <div class="field">
+    <label>Distância (km)</label>
+    <div class="slider-row">
+      <input type="range" id="dist" min="1" max="5" value="3" step="0.5">
+      <span class="val" id="dist-val">3.0 km</span>
+    </div>
+  </div>
+
+  <div class="field">
+    <label>Frequência semanal</label>
+    <div class="slider-row">
+      <input type="range" id="freq" min="1" max="7" value="3" step="1">
+      <span class="val" id="freq-val">3x</span>
+    </div>
+  </div>
+
+  <div class="field">
+    <label>Nível de cansaço (1–10)</label>
+    <div class="slider-row">
+      <input type="range" id="cansaco" min="1" max="10" value="5" step="1">
+      <span class="val" id="cansaco-val">5</span>
+    </div>
+  </div>
+
+  <button id="btn" disabled>CARREGANDO MODELO...</button>
+
+  <div class="result" id="result">
+    <p class="result-label">Recomendação</p>
+    <div class="result-main" id="result-main">—</div>
+    <div class="bars" id="bars"></div>
+  </div>
+
+  <p id="status">treinando rede neural...</p>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
