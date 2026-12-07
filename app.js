@@ -1,93 +1,141 @@
 // =============================================================
-// RECOMENDAÇÃO DE TREINO DE CORRIDA - Rede Neural com TensorFlow.js
+// INTERFACE - liga o núcleo (src/core.js) aos elementos da página
 // =============================================================
-// Entradas: pace (min/km), distância (km), frequência semanal, cansaço (1-10)
-// Saídas:   leve | moderado | intenso
-// =============================================================
-
-// ── Normalização (min-max) ──────────────────────────────────
-// Transforma cada valor para o intervalo [0, 1]
-// para que a rede neural consiga comparar features de escalas diferentes
-const norm = {
-  pace: v => (v - 5.0) / (8.0 - 5.0), // range: 5.0 a 8.0 min/km
-  dist: v => (v - 1)   / (5   - 1),   // range: 1 a 5 km
-  freq: v => (v - 1)   / (7   - 1),   // range: 1 a 7 dias/semana
-  canc: v => (v - 1)   / (10  - 1),   // range: 1 a 10
-}
-
-// ── Dataset de treino ───────────────────────────────────────
-// Cada entrada: [pace, distância, frequência, cansaço]
-// Cada saída (one-hot): [leve, moderado, intenso]
-const dados = [
-  // LEVE — cansado, pace lento, pouca frequência
-  { e: [7.5, 2, 1, 9], s: [1, 0, 0] },
-  { e: [7.8, 1, 2, 8], s: [1, 0, 0] },
-  { e: [7.0, 2, 1, 7], s: [1, 0, 0] },
-  { e: [7.5, 1, 1, 9], s: [1, 0, 0] },
-  { e: [8.0, 2, 2, 8], s: [1, 0, 0] },
-  { e: [7.2, 3, 1, 7], s: [1, 0, 0] },
-  { e: [7.8, 2, 2, 9], s: [1, 0, 0] },
-
-  // MODERADO — equilíbrio entre esforço e recuperação
-  { e: [6.5, 3, 3, 5], s: [0, 1, 0] },
-  { e: [6.8, 3, 3, 4], s: [0, 1, 0] },
-  { e: [7.0, 4, 3, 5], s: [0, 1, 0] },
-  { e: [6.5, 3, 4, 6], s: [0, 1, 0] },
-  { e: [6.8, 4, 3, 4], s: [0, 1, 0] },
-  { e: [6.0, 3, 3, 5], s: [0, 1, 0] },
-  { e: [7.0, 3, 4, 5], s: [0, 1, 0] },
-
-  // INTENSO — descansado, boa frequência, pace melhor
-  { e: [5.5, 5, 5, 2], s: [0, 0, 1] },
-  { e: [5.8, 5, 4, 1], s: [0, 0, 1] },
-  { e: [6.0, 5, 5, 2], s: [0, 0, 1] },
-  { e: [5.5, 4, 5, 3], s: [0, 0, 1] },
-  { e: [5.8, 5, 6, 2], s: [0, 0, 1] },
-  { e: [6.0, 4, 5, 1], s: [0, 0, 1] },
-  { e: [5.5, 5, 7, 3], s: [0, 0, 1] },
-]
-
-// Converte o dataset para tensores (formato que o TensorFlow entende)
-const xs = tf.tensor2d(dados.map(d => [
-  norm.pace(d.e[0]),
-  norm.dist(d.e[1]),
-  norm.freq(d.e[2]),
-  norm.canc(d.e[3]),
-]))
-const ys = tf.tensor2d(dados.map(d => d.s))
-
-// ── Modelo da rede neural ───────────────────────────────────
-const model = tf.sequential()
-
-// Camada 1: 4 entradas → 64 neurônios com ReLU
-// ReLU filtra sinais negativos, deixando passar só o que é relevante
-model.add(tf.layers.dense({ inputShape: [4], units: 64, activation: 'relu' }))
-
-// Camada 2: aprende combinações mais complexas entre as features
-// Ex: pace lento + cansaço alto → definitivamente leve
-model.add(tf.layers.dense({ units: 32, activation: 'relu' }))
-
-// Camada de saída: 3 neurônios (leve, moderado, intenso)
-// Softmax converte os scores em probabilidades que somam 100%
-model.add(tf.layers.dense({ units: 3, activation: 'softmax' }))
-
-model.compile({
-  optimizer: 'adam',               // ajusta pesos de forma eficiente
-  loss: 'categoricalCrossentropy', // mede erro em classificações múltiplas
-  metrics: ['accuracy'],
-})
+// Depende de: tf (CDN), src/core.js (norm, dados, LABELS, criarModelo, ...)
 
 // ── Elementos da interface ──────────────────────────────────
-const btn    = document.getElementById('btn')
-const status = document.getElementById('status')
-const labels = ['leve', 'moderado', 'intenso']
+const btn       = document.getElementById('btn')
+const btnVal    = document.getElementById('btn-val')
+const btnSave   = document.getElementById('btn-save')
+const btnClear  = document.getElementById('btn-clear')
+const status    = document.getElementById('status')
+const canvas    = document.getElementById('grafico')
+const validacao = document.getElementById('validacao')
 
 // ── Treinamento ao carregar a página ───────────────────────
-model.fit(xs, ys, { epochs: 200, shuffle: true, verbose: 0 }).then(() => {
+const MODEL_STORE = 'indexeddb://running-recommender-model-v1'
+let model
+const historico = [] // { loss, acc } por época, usado no gráfico
+
+async function salvarModelo() {
+  try {
+    await model.save(MODEL_STORE)
+    status.textContent = '✓ modelo salvo neste navegador'
+  } catch (erro) {
+    console.error('Não foi possível salvar o modelo:', erro)
+    status.textContent = 'não foi possível salvar o modelo neste navegador'
+  }
+}
+
+async function treinarModelo() {
+  model = criarModelo(tf)
+  const xs = tf.tensor2d(dados.map(d => normalizar(d.e)))
+  const ys = tf.tensor2d(dados.map(d => d.s))
+  try {
+    await model.fit(xs, ys, {
+      epochs: 200,
+      shuffle: true,
+      verbose: 0,
+      callbacks: {
+        onEpochEnd: (_epoca, logs) => {
+          historico.push({ loss: logs.loss, acc: logs.acc ?? logs.accuracy })
+        },
+      },
+    })
+  } finally {
+    xs.dispose()
+    ys.dispose()
+  }
+
+  desenharGrafico(canvas, historico)
+  const ultimo = historico[historico.length - 1]
+  status.textContent = `✓ modelo pronto · acurácia no treino ${(ultimo.acc * 100).toFixed(1)}%`
+  await salvarModelo()
+}
+
+async function iniciarModelo() {
+  try {
+    const modelos = await tf.io.listModels()
+    if (modelos[MODEL_STORE]) {
+      model = await tf.loadLayersModel(MODEL_STORE)
+      status.textContent = '✓ modelo salvo carregado deste navegador'
+    } else {
+      await treinarModelo()
+    }
+  } catch (erro) {
+    // IndexedDB pode estar indisponível em navegação privada ou em alguns contextos locais.
+    console.warn('Armazenamento local indisponível; treinando um novo modelo.', erro)
+    await treinarModelo()
+  }
+
   btn.disabled = false
   btn.textContent = 'RECOMENDAR TREINO'
-  status.textContent = '✓ modelo pronto'
+  btnVal.disabled = false
+  btnSave.disabled = false
+  btnClear.disabled = false
+}
+
+iniciarModelo()
+
+btnSave.addEventListener('click', salvarModelo)
+btnClear.addEventListener('click', async () => {
+  try {
+    await tf.io.removeModel(MODEL_STORE)
+    status.textContent = 'modelo salvo removido; o atual continua em memória'
+  } catch (erro) {
+    console.error('Não foi possível remover o modelo:', erro)
+    status.textContent = 'não foi possível remover o modelo salvo'
+  }
 })
+
+// ── Gráfico de perda e acurácia por época (canvas simples) ──
+// Perda em amarelo (escala própria, 0 a max) e acurácia em branco (escala 0 a 1).
+function desenharGrafico(el, hist) {
+  if (!el || hist.length === 0) return
+  const ctx = el.getContext('2d')
+  const w = el.width
+  const h = el.height
+  const pad = 28
+  const cores = { loss: '#c8f135', acc: '#f0f0f0', grade: '#2a2a2a', texto: '#666' }
+
+  ctx.clearRect(0, 0, w, h)
+  ctx.strokeStyle = cores.grade
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(pad, pad)
+  ctx.lineTo(pad, h - pad)
+  ctx.lineTo(w - pad, h - pad)
+  ctx.stroke()
+
+  const maxLoss = Math.max(...hist.map(p => p.loss)) || 1
+  const xDe = i => pad + (i / Math.max(1, hist.length - 1)) * (w - 2 * pad)
+  const yDe = v => h - pad - v * (h - 2 * pad)
+
+  function linha(chave, escalaMax, cor) {
+    ctx.strokeStyle = cor
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    hist.forEach((p, i) => {
+      const v = p[chave] / escalaMax
+      if (i === 0) ctx.moveTo(xDe(i), yDe(v))
+      else ctx.lineTo(xDe(i), yDe(v))
+    })
+    ctx.stroke()
+  }
+
+  linha('loss', maxLoss, cores.loss)
+  linha('acc', 1, cores.acc)
+
+  ctx.fillStyle = cores.texto
+  ctx.font = '10px IBM Plex Mono, monospace'
+  ctx.fillText('acc 1.0', 2, pad + 4)
+  ctx.fillText('0', 12, h - pad + 4)
+  ctx.fillText('épocas: ' + hist.length, w - pad - 60, h - 6)
+  ctx.fillStyle = cores.loss
+  ctx.fillText('perda', pad + 4, pad - 8)
+  ctx.fillStyle = cores.acc
+  ctx.fillText('acurácia', pad + 60, pad - 8)
+}
 
 // ── Sliders: atualiza label ao mover ───────────────────────
 function paceLabel(v) {
@@ -116,18 +164,18 @@ btn.addEventListener('click', async () => {
   const freq    = parseFloat(document.getElementById('freq').value)
   const cansaco = parseFloat(document.getElementById('cansaco').value)
 
-  const input = tf.tensor2d([[
-    norm.pace(pace),
-    norm.dist(dist),
-    norm.freq(freq),
-    norm.canc(cansaco),
-  ]])
-
-  const pred  = model.predict(input)
-  const probs = await pred.array()
+  const input = tf.tensor2d([normalizar([pace, dist, freq, cansaco])])
+  let probs
+  try {
+    const pred = model.predict(input)
+    probs = await pred.array()
+    pred.dispose() // libera o tensor de saída (evita vazamento de memória)
+  } finally {
+    input.dispose() // libera o tensor de entrada mesmo se a predição falhar
+  }
 
   const sorted = probs[0]
-    .map((prob, i) => ({ prob, label: labels[i] }))
+    .map((prob, i) => ({ prob, label: LABELS[i] }))
     .sort((a, b) => b.prob - a.prob)
 
   // Exibe resultado principal
@@ -145,4 +193,38 @@ btn.addEventListener('click', async () => {
   `).join('')
 
   document.getElementById('result').classList.add('show')
+})
+
+// ── Validação leave-one-out + baseline por regra ───────────
+btnVal.addEventListener('click', async () => {
+  btnVal.disabled = true
+  btn.disabled = true
+  validacao.innerHTML = '<p class="nota">Validando (21 treinos, aguarde)…</p>'
+
+  const { acuracia, matriz } = await avaliarLeaveOneOut(tf, {
+    epochs: 200,
+    onProgress: (i, n) => { status.textContent = `validando ${i}/${n}…` },
+  })
+  const baseline = acuraciaDataset(regraBaseline)
+
+  const linhas = matriz.map((linha, real) => `
+    <tr>
+      <th>${LABELS[real]}</th>
+      ${linha.map((v, prev) => `<td class="${real === prev ? 'ok' : ''}">${v}</td>`).join('')}
+    </tr>`).join('')
+
+  validacao.innerHTML = `
+    <p class="result-label">Validação leave-one-out (rede)</p>
+    <p class="metric">Acurácia: <b>${(acuracia * 100).toFixed(1)}%</b></p>
+    <table class="cm">
+      <thead><tr><th>real \\ previsto</th>${LABELS.map(l => `<th>${l}</th>`).join('')}</tr></thead>
+      <tbody>${linhas}</tbody>
+    </table>
+    <p class="result-label" style="margin-top:1rem">Baseline por regra (comparação)</p>
+    <p class="metric">Acurácia: <b>${(baseline * 100).toFixed(1)}%</b> <span class="nota">(regra ajustada olhando o próprio dataset, então é um limite otimista)</span></p>
+  `
+
+  status.textContent = '✓ validação concluída'
+  btn.disabled = false
+  btnVal.disabled = false
 })
