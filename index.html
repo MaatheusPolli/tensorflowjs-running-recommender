@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Recomendação de Treino</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.10.0/tf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.22.0/tf.min.js"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
@@ -169,6 +169,34 @@
     margin-top: 1rem;
     letter-spacing: 1px;
   }
+
+  .grafico-box { margin-top: 2rem; border: 1px solid var(--border); padding: 1rem; }
+  #grafico { width: 100%; height: auto; display: block; }
+
+  .btn-sec {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    font-size: 1rem;
+    margin-top: 0.8rem;
+  }
+  .model-actions { display: flex; gap: 0.8rem; }
+  .model-actions button { flex: 1; font-size: 0.85rem; letter-spacing: 1px; }
+
+  #validacao { margin-top: 1.5rem; font-size: 0.75rem; }
+  #validacao:empty { display: none; }
+  .metric { margin-bottom: 0.8rem; }
+  .nota { color: var(--muted); font-size: 0.68rem; }
+  table.cm { border-collapse: collapse; width: 100%; font-size: 0.68rem; }
+  table.cm th, table.cm td { border: 1px solid var(--border); padding: 0.35rem; text-align: center; }
+  table.cm td.ok { color: var(--accent); font-weight: 500; }
+
+  .aviso {
+    margin-top: 2rem;
+    font-size: 0.68rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
 </style>
 </head>
 <body>
@@ -210,6 +238,10 @@
   </div>
 
   <button id="btn" disabled>CARREGANDO MODELO...</button>
+  <div class="model-actions">
+    <button id="btn-save" class="btn-sec" disabled>SALVAR MODELO</button>
+    <button id="btn-clear" class="btn-sec" disabled>REMOVER SALVO</button>
+  </div>
 
   <div class="result" id="result">
     <p class="result-label">Recomendação</p>
@@ -219,8 +251,19 @@
 
   <p id="status">treinando rede neural...</p>
 
+  <div class="grafico-box">
+    <p class="result-label">Treino: perda e acurácia por época</p>
+    <canvas id="grafico" width="440" height="200"></canvas>
+  </div>
+
+  <button id="btn-val" class="btn-sec" disabled>VALIDAR MODELO (LEAVE-ONE-OUT)</button>
+  <div id="validacao"></div>
+
+  <p class="aviso">⚠️ Exercício didático de redes neurais. Não é recomendação médica nem orientação de treinador profissional. Consulte um profissional de educação física ou médico antes de iniciar ou mudar seu treino.</p>
+
 </div>
 
+<script src="src/core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
