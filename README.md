@@ -92,9 +92,21 @@ Abra `http://127.0.0.1:8080`. A página também pode ser aberta diretamente pelo
 
 Depois do treino, os sliders ficam disponíveis e mostram a recomendação com a probabilidade de cada classe.
 
+## Versão e número de build
+
+O projeto usa SemVer para lançamentos. A versão de lançamento é sincronizada no `package.json` e no `package-lock.json`. Para preparar uma nova versão de lançamento, rode `npm version patch --no-git-tag-version`, substituindo `patch` por `minor` ou `major` conforme a mudança. Revise e inclua os dois manifestos no commit.
+
+A cada commit na linha principal, o número de build aumenta automaticamente. O build calcula a contagem pela linha de primeiro pai do Git e inclui parte do SHA para identificar a revisão, inclusive quando branches têm a mesma contagem. Por exemplo, `1.1.0+42.gabc123456789` representa o lançamento **1.1.0**, build **42**. Reexecutar o build do mesmo commit mantém a identificação.
+
+- Alterações locais em arquivos rastreados geram o sufixo `.local.<hash>`, calculado sobre as entradas do artefato. Alterações em documentação ou CI entram na identificação oficial ao serem commitadas.
+- Cópias sem histórico completo geram `+archive.<hash>` com base nas entradas do artefato.
+- A identificação aparece no rodapé do site servido por `npm start`, em `dist/build-info.json` e no resumo do GitHub Actions. Ao abrir o HTML-fonte diretamente, o rodapé de versão ainda não foi gerado.
+
 ## Publicação no GitHub Pages
 
-O workflow `.github/workflows/pages.yml` executa os testes e publica o conteúdo de `dist/` a cada push para `main` ou `master`. O build copia apenas HTML, JavaScript e licença para o artefato. Para ativar o deploy no repositório remoto, selecione **Settings → Pages → Source: GitHub Actions**. A URL publicada aparece no resumo da execução.
+O CI testa e gera um artefato para download em pushes e pull requests para `main` ou `master`. O workflow `.github/workflows/pages.yml` também executa os testes e publica `dist/` após um push para essas branches. Ambos carregam o histórico Git completo para calcular o número de build. O artefato contém HTML, JavaScript, licença e o manifesto de versão.
+
+Para ativar o deploy no repositório remoto, selecione **Settings → Pages → Source: GitHub Actions**. A URL publicada aparece no resumo da execução.
 
 ## Dados reais: etapa pendente
 

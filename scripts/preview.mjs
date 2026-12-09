@@ -8,6 +8,7 @@ const rotas = new Map([
   ['/index.html', ['index.html', html]],
   ['/app.js', ['app.js', js]],
   ['/src/core.js', ['src/core.js', js]],
+  ['/build-info.json', ['build-info.json', 'application/json; charset=utf-8']],
   ['/LICENSE', ['LICENSE', 'text/plain; charset=utf-8']],
 ])
 
