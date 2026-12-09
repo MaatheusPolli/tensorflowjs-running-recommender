@@ -4,21 +4,8 @@
 // 3 exemplos-âncora do dataset e relatório da validação leave-one-out.
 
 import { rejects } from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { runInContext, createContext } from 'node:vm'
-import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
 import * as tf from '@tensorflow/tfjs'
-
-const raiz = join(dirname(fileURLToPath(import.meta.url)), '..')
-const codigo = readFileSync(join(raiz, 'src', 'core.js'), 'utf8')
-
-// core.js é um script clássico (feito para o navegador); avaliamos em um contexto isolado
-const ctx = createContext({ tf })
-const core = runInContext(
-  codigo + '\n;({ norm, dados, LABELS, normalizar, criarModelo, ajustarModelo, preverProbabilidades, regraBaseline, acuraciaDataset, avaliarLeaveOneOut })',
-  ctx,
-)
+import core from './core-node.mjs'
 
 let falhas = 0
 function check(nome, condicao, detalhe = '') {

@@ -181,40 +181,66 @@ const sliders = [
   { id: 'dist',    out: 'dist-val',    fmt: v => `${parseFloat(v).toFixed(1)} km` },
   { id: 'freq',    out: 'freq-val',    fmt: v => `${v}x` },
   { id: 'cansaco', out: 'cansaco-val', fmt: v => v },
-]
+].map(campo => ({ ...campo, el: document.getElementById(campo.id) }))
 
-sliders.forEach(({ id, out, fmt }) => {
-  const el    = document.getElementById(id)
+const cenario = document.getElementById('cenario')
+const resultado = document.getElementById('result')
+let revisaoEntrada = 0
+
+function limparPrevisao() {
+  revisaoEntrada++
+  resultado.classList.remove('show')
+  erroPrevisao.textContent = ''
+}
+
+sliders.forEach(campo => {
+  const { el, out, fmt } = campo
   const label = document.getElementById(out)
   const atualizar = () => {
     const valor = fmt(el.value)
     label.textContent = valor
     el.setAttribute('aria-valuetext', valor)
   }
-  el.addEventListener('input', atualizar)
+  campo.atualizar = atualizar
+  el.addEventListener('input', () => {
+    atualizar()
+    cenario.value = ''
+    limparPrevisao()
+  })
   atualizar()
+})
+
+cenario.addEventListener('change', () => {
+  if (!cenario.value) return
+  const valores = cenario.value.split(',')
+  sliders.forEach(({ el, atualizar }, i) => {
+    el.value = valores[i]
+    atualizar()
+  })
+  limparPrevisao()
 })
 
 // ── Predição ao clicar no botão ────────────────────────────
 btn.addEventListener('click', async () => {
-  const pace    = parseFloat(document.getElementById('pace').value) / 10
-  const dist    = parseFloat(document.getElementById('dist').value)
-  const freq    = parseFloat(document.getElementById('freq').value)
-  const cansaco = parseFloat(document.getElementById('cansaco').value)
+  const [pace, dist, freq, cansaco] = sliders.map(({ el }) => el.valueAsNumber)
+  const entrada = [pace / 10, dist, freq, cansaco]
 
   btn.disabled = true
-  erroPrevisao.textContent = ''
-  document.getElementById('result').classList.remove('show')
+  limparPrevisao()
+  const revisao = revisaoEntrada
   let probs
   try {
-    probs = await preverProbabilidades(tf, model, [pace, dist, freq, cansaco])
+    probs = await preverProbabilidades(tf, model, entrada)
   } catch (erro) {
     console.error('Falha na previsão:', erro)
-    erroPrevisao.textContent = 'Não foi possível gerar a previsão. Tente novamente.'
+    if (revisao === revisaoEntrada) {
+      erroPrevisao.textContent = 'Não foi possível gerar a previsão. Tente novamente.'
+    }
     return
   } finally {
     btn.disabled = false
   }
+  if (revisao !== revisaoEntrada) return
 
   const sorted = probs
     .map((prob, i) => ({ prob, label: LABELS[i] }))
@@ -222,6 +248,7 @@ btn.addEventListener('click', async () => {
 
   // Exibe resultado principal
   document.getElementById('result-main').textContent = sorted[0].label.toUpperCase()
+  document.getElementById('result-baseline').textContent = LABELS[regraBaseline(entrada)].toUpperCase()
 
   // Exibe barras de probabilidade
   document.getElementById('bars').innerHTML = sorted.map(item => `
@@ -234,7 +261,7 @@ btn.addEventListener('click', async () => {
     </div>
   `).join('')
 
-  document.getElementById('result').classList.add('show')
+  resultado.classList.add('show')
 })
 
 // ── Validação leave-one-out + baseline por regra ───────────

@@ -8,3 +8,6 @@ dist/
 *.local
 *.log
 *.tmp
+test-results/
+playwright-report/
+dados-locais/

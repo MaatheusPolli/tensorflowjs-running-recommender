@@ -52,6 +52,15 @@ São 21 exemplos balanceados (7 por classe), criados a partir do perfil de um co
 - **Gráfico de treino:** perda e acurácia por época, exibidas após o treino.
 - **Leave-one-out:** para cada um dos 21 exemplos, a rede é treinada com os outros 20 e prevê o exemplo deixado de fora. O botão **Validar modelo** roda esse processo na página e mostra a acurácia e a matriz de confusão.
 - **Baseline por regra:** cansaço ≥ 7 → leve; cansaço ≤ 3 e frequência ≥ 4 → intenso; demais → moderado. Serve de referência para a rede.
+- **Cenários comparativos:** a página oferece duas combinações com sinais conflitantes. Selecione um cenário e clique em **Recomendar treino** para comparar os resultados.
+
+| Cenário | Pace | Distância | Dias/semana | Cansaço | Baseline | Rede (CPU) |
+|---|---|---|---|---|---|---|
+| Ritmo rápido e cansaço alto | 5:24 | 5 km | 6 | 9 | leve | intenso |
+| Ritmo lento e cansaço baixo | 7:48 | 4 km | 6 | 2 | intenso | moderado |
+
+No primeiro cenário, o cansaço alto determina a classe leve na regra, enquanto a rede treinada em CPU prevê intenso. No segundo, a regra prevê intenso pela frequência alta e pelo cansaço baixo, enquanto a rede prevê moderado. A rede também recebe pace e distância. Os dois cenários são didáticos e não têm rótulo de referência.
+
 - **Resultados atuais (dataset de 21 exemplos):** leave-one-out 100% (matriz de confusão diagonal) e baseline 100%. Ambos os números são otimistas: o dataset é pequeno e didático, e a regra foi escrita olhando esses mesmos exemplos. Sem dados reais, não dá para afirmar que a rede generaliza.
 
 ## 📁 Estrutura
@@ -78,6 +87,15 @@ npm audit
 ```
 
 O CI usa Node.js 22. O `npm test` executa a verificação de sintaxe (`npm run check`) e testa normalização, acurácia de treino (≥ 90%), três exemplos-âncora, distribuição softmax, reprodutibilidade, descarte de tensores e cobertura das classes na validação leave-one-out. A suíte também imprime as métricas e a matriz de confusão.
+
+Para rodar os testes de navegador usados no CI:
+
+```bash
+npx playwright install --only-shell chromium
+npm run test:browser
+```
+
+A suíte cobre treino, cenários comparativos, validação, recarga com histórico, remoção, recuperação de cache incompatível e previsões com IndexedDB indisponível. No Linux, se faltarem bibliotecas do sistema, inclua `--with-deps` no comando de instalação. Para usar um Chrome já instalado, defina `RUNNING_BROWSER_CHANNEL=chrome`.
 
 ## 🚀 Como rodar
 
@@ -106,11 +124,25 @@ A cada commit na linha principal, o número de build aumenta automaticamente. O 
 
 O CI testa e gera um artefato para download em pushes e pull requests para `main` ou `master`. O workflow `.github/workflows/pages.yml` também executa os testes e publica `dist/` após um push para essas branches. Ambos carregam o histórico Git completo para calcular o número de build. O artefato contém HTML, JavaScript, licença e o manifesto de versão.
 
-Para ativar o deploy no repositório remoto, selecione **Settings → Pages → Source: GitHub Actions**. A URL publicada aparece no resumo da execução.
+Para ativar o deploy no repositório remoto, selecione **Settings → Pages → Source: GitHub Actions**. A URL publicada aparece no resumo da execução. Após publicar, o workflow verifica se a versão na página e no manifesto corresponde ao artefato.
 
-## Dados reais: etapa pendente
+## Avaliação local por CSV
 
-O dataset atual é sintético e didático. A etapa de dados reais depende de sessões autorizadas e rotuladas como leve, moderada ou intensa, sem identificadores pessoais no repositório. Uma avaliação com exemplos independentes permite medir o desempenho além do conjunto didático.
+O comando treina uma rede nova com o dataset didático e avalia a rede e o baseline nas mesmas linhas do CSV. Ele gera JSON com acurácia, matriz de confusão (linhas reais e colunas previstas), suporte, precisão, revocação e F1 por classe. Uma métrica sem denominador aparece como `null`.
+
+```bash
+npm run avaliar:csv -- tests/fixtures/avaliacao-sintetica.csv
+npm run avaliar:csv -- dados-locais/avaliacao.csv
+```
+
+Use UTF-8, vírgula como separador e ponto decimal. O pace deve vir em minutos decimais por quilômetro, por exemplo `5.5` para 5:30. Distância e pace aceitam decimais. Frequência e cansaço devem ser inteiros. A ferramenta valida as faixas de entrada da tabela acima e aceita os rótulos `leve`, `moderado` e `intenso`.
+
+```csv
+pace_min_km,dist_km,frequencia_semanal,cansaco,classe
+7.4,1.5,2,9,leve
+```
+
+O exemplo sintético verifica o funcionamento do comando. Para medir generalização, use sessões autorizadas e rotuladas de forma independente das previsões, reservadas para avaliação antes de ajustar o modelo ou a regra. Registre o critério de rotulagem e o suporte por classe ao divulgar resultados. Guarde o arquivo sem identificadores pessoais em `dados-locais/`, que está no `.gitignore`.
 
 ## 🛠 Tecnologias
 

@@ -1,12 +1,15 @@
 {
   "name": "tensorflowjs-running-recommender",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Recomendação de treino de corrida com rede neural no navegador (TensorFlow.js)",
   "type": "module",
   "scripts": {
     "start": "npm run build && node scripts/preview.mjs",
-    "check": "node --check app.js && node --check src/core.js && node --check scripts/sanity.mjs && node --check scripts/build.mjs && node --check scripts/preview.mjs",
-    "test": "npm run check && node scripts/sanity.mjs",
+    "check": "node --check app.js && node --check src/core.js && node --check scripts/sanity.mjs && node --check scripts/build.mjs && node --check scripts/preview.mjs && node --check scripts/avaliar.mjs && node --check scripts/verificar-pages.mjs",
+    "test": "npm run check && node --test tests/avaliar-csv.test.mjs && node scripts/sanity.mjs",
+    "test:browser": "npm run build && npm run test:browser:artifact",
+    "test:browser:artifact": "playwright test",
+    "avaliar:csv": "node scripts/avaliar.mjs",
     "build": "node scripts/build.mjs"
   },
   "keywords": [],
@@ -14,5 +17,8 @@
   "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "@tensorflow/tfjs": "4.22.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
   }
 }

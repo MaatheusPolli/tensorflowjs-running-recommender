@@ -94,6 +94,22 @@
     text-align: right;
   }
 
+  #cenario {
+    width: 100%;
+    padding: 0.65rem;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--muted);
+    font: inherit;
+    font-size: 0.8rem;
+  }
+  .comparacao {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+  #result-baseline { font-size: 1.5rem; }
+
   button {
     width: 100%;
     padding: 1rem;
@@ -221,6 +237,15 @@
   <p class="subtitle">// recomendação por rede neural</p>
 
   <div class="field">
+    <label for="cenario">Exemplos com sinais conflitantes</label>
+    <select id="cenario">
+      <option value="">Entrada manual</option>
+      <option value="54,5,6,9">Ritmo rápido e cansaço alto</option>
+      <option value="78,4,6,2">Ritmo lento e cansaço baixo</option>
+    </select>
+  </div>
+
+  <div class="field">
     <label for="pace">Pace (min/km)</label>
     <div class="slider-row">
       <input type="range" id="pace" min="50" max="80" value="70" step="1">
@@ -260,8 +285,16 @@
   </div>
 
   <div class="result" id="result" aria-live="polite">
-    <p class="result-label">Recomendação</p>
-    <div class="result-main" id="result-main">—</div>
+    <div class="comparacao">
+      <div>
+        <p class="result-label">Rede neural</p>
+        <div class="result-main" id="result-main">—</div>
+      </div>
+      <div>
+        <p class="result-label">Baseline por regra</p>
+        <div class="result-main" id="result-baseline">—</div>
+      </div>
+    </div>
     <div class="bars" id="bars"></div>
   </div>
 
