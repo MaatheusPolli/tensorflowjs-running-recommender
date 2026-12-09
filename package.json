@@ -4,10 +4,10 @@
   "description": "Recomendação de treino de corrida com rede neural no navegador (TensorFlow.js)",
   "type": "module",
   "scripts": {
-    "start": "npx --yes http-server . -p 8080 -c-1",
-    "check": "node --check app.js && node --check src/core.js",
+    "start": "npm run build && node scripts/preview.mjs",
+    "check": "node --check app.js && node --check src/core.js && node --check scripts/sanity.mjs && node --check scripts/build.mjs && node --check scripts/preview.mjs",
     "test": "npm run check && node scripts/sanity.mjs",
-    "build": "npm run check"
+    "build": "node scripts/build.mjs"
   },
   "keywords": [],
   "author": "",

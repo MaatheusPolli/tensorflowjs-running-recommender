@@ -2,7 +2,7 @@
 
 Projeto acadêmico da pós-graduação em **Engenharia de Software com IA Aplicada**. Uma rede neural simples, treinada no próprio navegador com TensorFlow.js, recomenda a intensidade do treino de corrida a partir dos dados do corredor.
 
-> O modelo é treinado no navegador e pode ser salvo localmente no IndexedDB.
+> O modelo é treinado no navegador e pode ser salvo junto com o histórico de treino no IndexedDB.
 
 ## 🎯 Objetivo
 
@@ -29,11 +29,13 @@ Entrada [4] → Dense(64, ReLU) → Dense(32, ReLU) → Saída(3, Softmax)
 - **Softmax:** converte os scores finais em probabilidades que somam 100%.
 - **Loss:** `categoricalCrossentropy`, adequada para classificação com várias classes.
 - **Otimizador:** Adam.
-- **Treino:** 200 épocas com `shuffle`, executado ao carregar a página (cerca de 2 s).
+- **Treino:** 200 épocas em lote único, com sementes fixas na inicialização dos pesos e ordem fixa dos exemplos. O histórico é reproduzível no mesmo backend, dentro do ambiente validado. Navegadores e backends diferentes podem produzir pequenas diferenças numéricas.
 
 ### Persistência local do modelo
 
-Depois do primeiro treino, o modelo é salvo automaticamente no IndexedDB do navegador. Nos acessos seguintes, a aplicação carrega essa cópia local em vez de treinar de novo. Os botões **Salvar modelo** e **Remover salvo** permitem atualizar ou apagar essa cópia. Os dados não saem do navegador e a remoção dos dados do site pelo navegador também remove o modelo.
+Na primeira visita, a página treina e salva o modelo e as métricas por época. Nos acessos de mesma origem, recupera a cópia local. As cópias antigas continuam compatíveis e exibem um aviso quando o histórico está ausente. Os botões **Salvar modelo** e **Remover salvo** atualizam ou apagam a cópia. Após a remoção, a sessão atual ainda pode fazer previsões e a próxima visita treina um novo modelo.
+
+Se o IndexedDB estiver bloqueado ou a cópia estiver ilegível, a página tenta treinar em memória. As entradas dos sliders e os resultados são processados no navegador. A obtenção do TensorFlow.js e das fontes usa serviços externos.
 
 ## 📊 Dataset
 
@@ -60,6 +62,8 @@ tensorflowjs-running-recommender/
 ├── app.js             interface: liga o núcleo aos elementos da página, gráfico e validação
 ├── src/core.js        dataset, normalização (com clamp), modelo, baseline e leave-one-out (sem DOM)
 ├── scripts/sanity.mjs testes de sanidade em Node (npm test)
+├── scripts/build.mjs  valida a integridade da CDN e gera o artefato em dist/
+├── scripts/preview.mjs servidor local do artefato
 ├── package.json
 └── README.md
 ```
@@ -69,28 +73,32 @@ tensorflowjs-running-recommender/
 ```bash
 npm ci
 npm test
+npm run build
+npm audit
 ```
 
-O `npm test` checa a sintaxe, os limites da normalização, a acurácia de treino (≥ 90%), três exemplos-âncora e imprime a validação leave-one-out. Ele treina a rede em Node com TensorFlow.js (CPU) e leva cerca de 25 s.
+O CI usa Node.js 22. O `npm test` executa a verificação de sintaxe (`npm run check`) e testa normalização, acurácia de treino (≥ 90%), três exemplos-âncora, distribuição softmax, reprodutibilidade, descarte de tensores e cobertura das classes na validação leave-one-out. A suíte também imprime as métricas e a matriz de confusão.
 
 ## 🚀 Como rodar
 
-Não precisa de instalação:
+Com Node.js 22 ou superior:
 
-1. Clone o repositório.
-2. Abra o `index.html` no navegador.
+```bash
+npm ci
+npm start
+```
 
-Alguns navegadores bloqueiam scripts locais via `file://`. Nesse caso, use um servidor estático (por exemplo, a extensão Live Server do VS Code ou `npx http-server .`).
+Abra `http://127.0.0.1:8080`. A página também pode ser aberta diretamente pelo `index.html` com acesso à CDN. O IndexedDB pode ficar indisponível via `file://`, dependendo do navegador.
 
 Depois do treino, os sliders ficam disponíveis e mostram a recomendação com a probabilidade de cada classe.
 
 ## Publicação no GitHub Pages
 
-O workflow `.github/workflows/pages.yml` publica o site a cada push para `main` ou `master`. No repositório do GitHub, habilite **Settings → Pages → Source: GitHub Actions**, faça push das alterações e aguarde o workflow **Deploy GitHub Pages** terminar. A URL publicada aparecerá no resumo da execução.
+O workflow `.github/workflows/pages.yml` executa os testes e publica o conteúdo de `dist/` a cada push para `main` ou `master`. O build copia apenas HTML, JavaScript e licença para o artefato. Para ativar o deploy no repositório remoto, selecione **Settings → Pages → Source: GitHub Actions**. A URL publicada aparece no resumo da execução.
 
 ## Dados reais: etapa pendente
 
-O dataset atual é sintético e didático. Para concluir a etapa de dados reais do planejamento, é necessário exportar ou registrar dados próprios (por exemplo, Strava/Garmin) e rotular cada sessão como leve, moderada ou intensa. Não usei dados inventados como substituto e não inclua informações pessoais no repositório público.
+O dataset atual é sintético e didático. A etapa de dados reais depende de sessões autorizadas e rotuladas como leve, moderada ou intensa, sem identificadores pessoais no repositório. Uma avaliação com exemplos independentes permite medir o desempenho além do conjunto didático.
 
 ## 🛠 Tecnologias
 

@@ -2,3 +2,9 @@
 planejamento.md
 node_modules/
 docs/post-linkedin.md
+dist/
+.env
+.env.*
+*.local
+*.log
+*.tmp
