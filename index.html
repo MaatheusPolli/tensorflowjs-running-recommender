@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Recomendação de Treino</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.22.0/tf.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" integrity="sha384-vE8hbVJ4lezako5rlvE7bY0BVzWlFhZncPlckrqNwcUQpVtgbENTgZ8TBbnPjZre" crossorigin="anonymous"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
@@ -16,7 +16,7 @@
     --border: #2a2a2a;
     --accent: #c8f135;
     --text: #f0f0f0;
-    --muted: #666;
+    --muted: #aaa;
   }
 
   body {
@@ -74,7 +74,6 @@
     -webkit-appearance: none;
     height: 2px;
     background: var(--border);
-    outline: none;
     cursor: pointer;
   }
 
@@ -85,6 +84,8 @@
     background: var(--accent);
     border-radius: 50%;
   }
+
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 
   .val {
     font-size: 0.9rem;
@@ -172,6 +173,7 @@
 
   .grafico-box { margin-top: 2rem; border: 1px solid var(--border); padding: 1rem; }
   #grafico { width: 100%; height: auto; display: block; }
+  #grafico[hidden] { display: none; }
 
   .btn-sec {
     background: transparent;
@@ -187,6 +189,7 @@
   #validacao:empty { display: none; }
   .metric { margin-bottom: 0.8rem; }
   .nota { color: var(--muted); font-size: 0.68rem; }
+  #erro-previsao:not(:empty) { margin-top: 0.5rem; }
   table.cm { border-collapse: collapse; width: 100%; font-size: 0.68rem; }
   table.cm th, table.cm td { border: 1px solid var(--border); padding: 0.35rem; text-align: center; }
   table.cm td.ok { color: var(--accent); font-weight: 500; }
@@ -197,6 +200,10 @@
     color: var(--muted);
     line-height: 1.5;
   }
+  @media (max-width: 380px) {
+    body { padding: 1rem; }
+    table.cm th, table.cm td { padding: 0.2rem; }
+  }
 </style>
 </head>
 <body>
@@ -206,7 +213,7 @@
   <p class="subtitle">// recomendação por rede neural</p>
 
   <div class="field">
-    <label>Pace (min/km)</label>
+    <label for="pace">Pace (min/km)</label>
     <div class="slider-row">
       <input type="range" id="pace" min="50" max="80" value="70" step="1">
       <span class="val" id="pace-val">7:00</span>
@@ -214,7 +221,7 @@
   </div>
 
   <div class="field">
-    <label>Distância (km)</label>
+    <label for="dist">Distância (km)</label>
     <div class="slider-row">
       <input type="range" id="dist" min="1" max="5" value="3" step="0.5">
       <span class="val" id="dist-val">3.0 km</span>
@@ -222,7 +229,7 @@
   </div>
 
   <div class="field">
-    <label>Frequência semanal</label>
+    <label for="freq">Frequência semanal</label>
     <div class="slider-row">
       <input type="range" id="freq" min="1" max="7" value="3" step="1">
       <span class="val" id="freq-val">3x</span>
@@ -230,7 +237,7 @@
   </div>
 
   <div class="field">
-    <label>Nível de cansaço (1–10)</label>
+    <label for="cansaco">Nível de cansaço (1–10)</label>
     <div class="slider-row">
       <input type="range" id="cansaco" min="1" max="10" value="5" step="1">
       <span class="val" id="cansaco-val">5</span>
@@ -238,32 +245,34 @@
   </div>
 
   <button id="btn" disabled>CARREGANDO MODELO...</button>
+  <p id="erro-previsao" class="nota" role="status"></p>
   <div class="model-actions">
     <button id="btn-save" class="btn-sec" disabled>SALVAR MODELO</button>
     <button id="btn-clear" class="btn-sec" disabled>REMOVER SALVO</button>
   </div>
 
-  <div class="result" id="result">
+  <div class="result" id="result" aria-live="polite">
     <p class="result-label">Recomendação</p>
     <div class="result-main" id="result-main">—</div>
     <div class="bars" id="bars"></div>
   </div>
 
-  <p id="status">treinando rede neural...</p>
+  <p id="status" role="status">carregando modelo…</p>
 
   <div class="grafico-box">
     <p class="result-label">Treino: perda e acurácia por época</p>
-    <canvas id="grafico" width="440" height="200"></canvas>
+    <canvas id="grafico" width="440" height="200" role="img" aria-label="Curvas de perda e acurácia" aria-describedby="grafico-resumo"></canvas>
+    <p id="grafico-resumo" class="nota"></p>
   </div>
 
   <button id="btn-val" class="btn-sec" disabled>VALIDAR MODELO (LEAVE-ONE-OUT)</button>
-  <div id="validacao"></div>
+  <div id="validacao" aria-live="polite"></div>
 
   <p class="aviso">⚠️ Exercício didático de redes neurais. Não é recomendação médica nem orientação de treinador profissional. Consulte um profissional de educação física ou médico antes de iniciar ou mudar seu treino.</p>
 
 </div>
 
-<script src="src/core.js"></script>
-<script src="app.js"></script>
+<script defer src="src/core.js"></script>
+<script defer src="app.js"></script>
 </body>
 </html>

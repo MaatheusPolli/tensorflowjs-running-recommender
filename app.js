@@ -11,63 +11,85 @@ const btnClear  = document.getElementById('btn-clear')
 const status    = document.getElementById('status')
 const canvas    = document.getElementById('grafico')
 const validacao = document.getElementById('validacao')
+const erroPrevisao = document.getElementById('erro-previsao')
 
 // ── Treinamento ao carregar a página ───────────────────────
-const MODEL_STORE = 'indexeddb://running-recommender-model-v1'
+const MODEL_KEY = 'running-recommender-model-v1'
+const MODEL_URL = `indexeddb://${MODEL_KEY}`
 let model
-const historico = [] // { loss, acc } por época, usado no gráfico
+let historico = []
 
-async function salvarModelo() {
+async function alterarArmazenamento(operacao, sucesso, falha) {
+  btnSave.disabled = true
+  btnClear.disabled = true
   try {
-    await model.save(MODEL_STORE)
-    status.textContent = '✓ modelo salvo neste navegador'
+    await operacao()
+    status.textContent = sucesso
   } catch (erro) {
-    console.error('Não foi possível salvar o modelo:', erro)
-    status.textContent = 'não foi possível salvar o modelo neste navegador'
+    console.warn(falha, erro)
+    status.textContent = falha
+  } finally {
+    btnSave.disabled = false
+    btnClear.disabled = false
   }
 }
 
-async function treinarModelo() {
-  model = criarModelo(tf)
-  const xs = tf.tensor2d(dados.map(d => normalizar(d.e)))
-  const ys = tf.tensor2d(dados.map(d => d.s))
-  try {
-    await model.fit(xs, ys, {
-      epochs: 200,
-      shuffle: true,
-      verbose: 0,
-      callbacks: {
-        onEpochEnd: (_epoca, logs) => {
-          historico.push({ loss: logs.loss, acc: logs.acc ?? logs.accuracy })
-        },
-      },
-    })
-  } finally {
-    xs.dispose()
-    ys.dispose()
-  }
-
-  desenharGrafico(canvas, historico)
-  const ultimo = historico[historico.length - 1]
-  status.textContent = `✓ modelo pronto · acurácia no treino ${(ultimo.acc * 100).toFixed(1)}%`
-  await salvarModelo()
+function salvarModelo() {
+  return alterarArmazenamento(
+    () => {
+      const [destino] = tf.io.getSaveHandlers(MODEL_URL)
+      if (!destino) throw new Error('IndexedDB indisponível')
+      return model.save(tf.io.withSaveHandler(artefatos => destino.save({
+        ...artefatos,
+        userDefinedMetadata: { historico },
+      })))
+    },
+    '✓ modelo salvo neste navegador',
+    'modelo em memória · não foi possível salvar neste navegador',
+  )
 }
 
 async function iniciarModelo() {
+  if (!globalThis.tf) throw new Error('TensorFlow.js indisponível')
+  await tf.ready()
+
   try {
-    const modelos = await tf.io.listModels()
-    if (modelos[MODEL_STORE]) {
-      model = await tf.loadLayersModel(MODEL_STORE)
-      status.textContent = '✓ modelo salvo carregado deste navegador'
-    } else {
-      await treinarModelo()
+    if (Object.hasOwn(await tf.io.listModels(), MODEL_URL)) {
+      const [origem] = tf.io.getLoadHandlers(MODEL_URL)
+      if (!origem) throw new Error('IndexedDB indisponível')
+      const artefatos = await origem.load()
+      model = await tf.loadLayersModel(tf.io.fromMemory(artefatos))
+      await preverProbabilidades(tf, model, dados[0].e)
+      const anterior = artefatos.userDefinedMetadata?.historico
+      if (Array.isArray(anterior) && anterior.length === EPOCAS &&
+          anterior.every(p => Number.isFinite(p?.loss) && Number.isFinite(p?.acc))) {
+        historico = anterior
+      }
     }
   } catch (erro) {
-    // IndexedDB pode estar indisponível em navegação privada ou em alguns contextos locais.
-    console.warn('Armazenamento local indisponível; treinando um novo modelo.', erro)
-    await treinarModelo()
+    model?.dispose()
+    model = undefined
+    console.warn('Não foi possível carregar o modelo salvo.', erro)
   }
 
+  if (model) {
+    status.textContent = '✓ modelo salvo carregado deste navegador'
+  } else {
+    status.textContent = 'treinando rede neural…'
+    const novoModelo = criarModelo(tf)
+    try {
+      const { history } = await ajustarModelo(tf, novoModelo, dados)
+      const acuracias = history.acc ?? history.accuracy
+      historico = history.loss.map((loss, epoca) => ({ loss, acc: acuracias[epoca] }))
+      model = novoModelo
+    } catch (erro) {
+      novoModelo.dispose()
+      throw erro
+    }
+    await salvarModelo()
+  }
+
+  desenharGrafico(canvas, historico)
   btn.disabled = false
   btn.textContent = 'RECOMENDAR TREINO'
   btnVal.disabled = false
@@ -75,28 +97,38 @@ async function iniciarModelo() {
   btnClear.disabled = false
 }
 
-iniciarModelo()
+iniciarModelo().catch(erro => {
+  console.error('Falha ao inicializar o modelo:', erro)
+  btn.textContent = 'MODELO INDISPONÍVEL'
+  status.textContent = 'não foi possível inicializar o modelo · recarregue a página para tentar novamente'
+})
 
 btnSave.addEventListener('click', salvarModelo)
-btnClear.addEventListener('click', async () => {
-  try {
-    await tf.io.removeModel(MODEL_STORE)
-    status.textContent = 'modelo salvo removido; o atual continua em memória'
-  } catch (erro) {
-    console.error('Não foi possível remover o modelo:', erro)
-    status.textContent = 'não foi possível remover o modelo salvo'
-  }
-})
+btnClear.addEventListener('click', () => alterarArmazenamento(
+  async () => {
+    if (Object.hasOwn(await tf.io.listModels(), MODEL_URL)) await tf.io.removeModel(MODEL_URL)
+  },
+  'modelo sem cópia salva · disponível em memória',
+  'não foi possível remover o modelo salvo',
+))
 
 // ── Gráfico de perda e acurácia por época (canvas simples) ──
 // Perda em amarelo (escala própria, 0 a max) e acurácia em branco (escala 0 a 1).
 function desenharGrafico(el, hist) {
-  if (!el || hist.length === 0) return
+  const resumo = document.getElementById('grafico-resumo')
+  if (hist.length === 0) {
+    el.hidden = true
+    resumo.textContent = 'Esta cópia foi salva sem histórico de treino.'
+    return
+  }
+  const ultima = hist.at(-1)
+  resumo.textContent = `${hist.length} épocas · perda final ${ultima.loss.toFixed(3)} · acurácia final ${(ultima.acc * 100).toFixed(1)}%`
   const ctx = el.getContext('2d')
+  if (!ctx) return
   const w = el.width
   const h = el.height
   const pad = 28
-  const cores = { loss: '#c8f135', acc: '#f0f0f0', grade: '#2a2a2a', texto: '#666' }
+  const cores = { loss: '#c8f135', acc: '#f0f0f0', grade: '#2a2a2a', texto: '#aaa' }
 
   ctx.clearRect(0, 0, w, h)
   ctx.strokeStyle = cores.grade
@@ -154,7 +186,13 @@ const sliders = [
 sliders.forEach(({ id, out, fmt }) => {
   const el    = document.getElementById(id)
   const label = document.getElementById(out)
-  el.addEventListener('input', () => { label.textContent = fmt(el.value) })
+  const atualizar = () => {
+    const valor = fmt(el.value)
+    label.textContent = valor
+    el.setAttribute('aria-valuetext', valor)
+  }
+  el.addEventListener('input', atualizar)
+  atualizar()
 })
 
 // ── Predição ao clicar no botão ────────────────────────────
@@ -164,17 +202,21 @@ btn.addEventListener('click', async () => {
   const freq    = parseFloat(document.getElementById('freq').value)
   const cansaco = parseFloat(document.getElementById('cansaco').value)
 
-  const input = tf.tensor2d([normalizar([pace, dist, freq, cansaco])])
+  btn.disabled = true
+  erroPrevisao.textContent = ''
+  document.getElementById('result').classList.remove('show')
   let probs
   try {
-    const pred = model.predict(input)
-    probs = await pred.array()
-    pred.dispose() // libera o tensor de saída (evita vazamento de memória)
+    probs = await preverProbabilidades(tf, model, [pace, dist, freq, cansaco])
+  } catch (erro) {
+    console.error('Falha na previsão:', erro)
+    erroPrevisao.textContent = 'Não foi possível gerar a previsão. Tente novamente.'
+    return
   } finally {
-    input.dispose() // libera o tensor de entrada mesmo se a predição falhar
+    btn.disabled = false
   }
 
-  const sorted = probs[0]
+  const sorted = probs
     .map((prob, i) => ({ prob, label: LABELS[i] }))
     .sort((a, b) => b.prob - a.prob)
 
@@ -198,18 +240,27 @@ btn.addEventListener('click', async () => {
 // ── Validação leave-one-out + baseline por regra ───────────
 btnVal.addEventListener('click', async () => {
   btnVal.disabled = true
-  btn.disabled = true
-  validacao.innerHTML = '<p class="nota">Validando (21 treinos, aguarde)…</p>'
+  validacao.textContent = `Validando 0/${dados.length}…`
 
-  const { acuracia, matriz } = await avaliarLeaveOneOut(tf, {
-    epochs: 200,
-    onProgress: (i, n) => { status.textContent = `validando ${i}/${n}…` },
-  })
+  try {
+    const resultado = await avaliarLeaveOneOut(tf, {
+      onProgress: (i, n) => { validacao.textContent = `Validando ${i}/${n}…` },
+    })
+    mostrarValidacao(resultado)
+  } catch (erro) {
+    console.error('Falha na validação:', erro)
+    validacao.textContent = 'Não foi possível concluir a validação. Tente novamente.'
+  } finally {
+    btnVal.disabled = false
+  }
+})
+
+function mostrarValidacao({ acuracia, matriz }) {
   const baseline = acuraciaDataset(regraBaseline)
 
   const linhas = matriz.map((linha, real) => `
     <tr>
-      <th>${LABELS[real]}</th>
+      <th scope="row">${LABELS[real]}</th>
       ${linha.map((v, prev) => `<td class="${real === prev ? 'ok' : ''}">${v}</td>`).join('')}
     </tr>`).join('')
 
@@ -217,14 +268,10 @@ btnVal.addEventListener('click', async () => {
     <p class="result-label">Validação leave-one-out (rede)</p>
     <p class="metric">Acurácia: <b>${(acuracia * 100).toFixed(1)}%</b></p>
     <table class="cm">
-      <thead><tr><th>real \\ previsto</th>${LABELS.map(l => `<th>${l}</th>`).join('')}</tr></thead>
+      <thead><tr><th scope="col">real \\ previsto</th>${LABELS.map(l => `<th scope="col">${l}</th>`).join('')}</tr></thead>
       <tbody>${linhas}</tbody>
     </table>
     <p class="result-label" style="margin-top:1rem">Baseline por regra (comparação)</p>
     <p class="metric">Acurácia: <b>${(baseline * 100).toFixed(1)}%</b> <span class="nota">(regra ajustada olhando o próprio dataset, então é um limite otimista)</span></p>
   `
-
-  status.textContent = '✓ validação concluída'
-  btn.disabled = false
-  btnVal.disabled = false
-})
+}

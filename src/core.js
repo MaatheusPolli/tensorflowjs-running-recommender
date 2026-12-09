@@ -62,6 +62,7 @@ const dados = [
 ]
 
 const LABELS = ['leve', 'moderado', 'intenso']
+const EPOCAS = 200
 
 // ── Modelo da rede neural ───────────────────────────────────
 // Cria uma MLP nova (sem treino): 4 → 64 ReLU → 32 ReLU → 3 Softmax
@@ -70,15 +71,24 @@ function criarModelo(tf) {
 
   // Camada 1: 4 entradas → 64 neurônios com ReLU
   // ReLU filtra sinais negativos, deixando passar só o que é relevante
-  model.add(tf.layers.dense({ inputShape: [4], units: 64, activation: 'relu' }))
+  model.add(tf.layers.dense({
+    inputShape: [4], units: 64, activation: 'relu',
+    kernelInitializer: tf.initializers.glorotUniform({ seed: 42 }),
+  }))
 
   // Camada 2: aprende combinações mais complexas entre as features
   // Ex: pace lento + cansaço alto → definitivamente leve
-  model.add(tf.layers.dense({ units: 32, activation: 'relu' }))
+  model.add(tf.layers.dense({
+    units: 32, activation: 'relu',
+    kernelInitializer: tf.initializers.glorotUniform({ seed: 43 }),
+  }))
 
   // Camada de saída: 3 neurônios (leve, moderado, intenso)
   // Softmax converte os scores em probabilidades que somam 100%
-  model.add(tf.layers.dense({ units: 3, activation: 'softmax' }))
+  model.add(tf.layers.dense({
+    units: LABELS.length, activation: 'softmax',
+    kernelInitializer: tf.initializers.glorotUniform({ seed: 44 }),
+  }))
 
   model.compile({
     optimizer: 'adam',               // ajusta pesos de forma eficiente
@@ -86,6 +96,33 @@ function criarModelo(tf) {
     metrics: ['accuracy'],
   })
   return model
+}
+
+async function ajustarModelo(tf, modelo, amostras, { epochs = EPOCAS, callbacks } = {}) {
+  const [xs, ys] = tf.tidy(() => [
+    tf.tensor2d(amostras.map(d => normalizar(d.e))),
+    tf.tensor2d(amostras.map(d => d.s)),
+  ])
+  try {
+    return await modelo.fit(xs, ys, { epochs, callbacks, shuffle: false, verbose: 0 })
+  } finally {
+    tf.dispose([xs, ys])
+  }
+}
+
+async function preverProbabilidades(tf, modelo, entrada) {
+  const saida = tf.tidy(() => modelo.predict(tf.tensor2d([normalizar(entrada)])))
+  try {
+    const [probs] = await saida.array()
+    const soma = probs.reduce((total, p) => total + p, 0)
+    if (probs.length !== LABELS.length || !probs.every(p => p >= 0 && p <= 1) ||
+        Math.abs(soma - 1) > 1e-5) {
+      throw new Error('Saída inválida do modelo')
+    }
+    return probs
+  } finally {
+    tf.dispose(saida)
+  }
 }
 
 // ── Baseline por regra (sem aprendizado) ────────────────────
@@ -115,7 +152,7 @@ function acuraciaDataset(prever) {
 // Retorna acurácia global e matriz de confusão [real][previsto].
 // Cada modelo é descartado (dispose) para não acumular memória.
 async function avaliarLeaveOneOut(tf, opts = {}) {
-  const epochs = opts.epochs ?? 200
+  const epochs = opts.epochs ?? EPOCAS
   const onProgress = opts.onProgress ?? (() => {})
   const n = dados.length
   const matriz = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
@@ -123,26 +160,17 @@ async function avaliarLeaveOneOut(tf, opts = {}) {
 
   for (let i = 0; i < n; i++) {
     const treino = dados.filter((_, j) => j !== i)
-    const xs = tf.tensor2d(treino.map(d => normalizar(d.e)))
-    const ys = tf.tensor2d(treino.map(d => d.s))
     const modelo = criarModelo(tf)
-
-    await modelo.fit(xs, ys, { epochs, shuffle: true, verbose: 0 })
-
-    const entrada = tf.tensor2d([normalizar(dados[i].e)])
-    const saida = modelo.predict(entrada)
-    const [probs] = await saida.array()
-    const previsto = probs.indexOf(Math.max(...probs))
-    const real = dados[i].s.indexOf(1)
-
-    matriz[real][previsto]++
-    if (previsto === real) acertos++
-
-    xs.dispose()
-    ys.dispose()
-    entrada.dispose()
-    saida.dispose()
-    modelo.dispose()
+    try {
+      await ajustarModelo(tf, modelo, treino, { epochs })
+      const probs = await preverProbabilidades(tf, modelo, dados[i].e)
+      const previsto = probs.indexOf(Math.max(...probs))
+      const real = dados[i].s.indexOf(1)
+      matriz[real][previsto]++
+      if (previsto === real) acertos++
+    } finally {
+      modelo.dispose()
+    }
     onProgress(i + 1, n)
   }
 
