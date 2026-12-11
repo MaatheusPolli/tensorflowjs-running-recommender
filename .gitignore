@@ -11,3 +11,6 @@ dist/
 test-results/
 playwright-report/
 dados-locais/
+
+# Documentação interna: não versionar
+docs/
